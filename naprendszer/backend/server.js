@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
@@ -7,21 +8,17 @@ app.use(cors());
 app.use(express.json());
 
 const db = mysql.createPool({
-    host: 'localhost',
-    user: 'root',
-    password: '',
-    database: 'naprendszer',
+    host: process.env.DB_HOST,
+    port: process.env.DB_PORT,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
     charset: 'utf8mb4'
 });
 
-// 3. Összes bolygó lekérdezése (GET /bolygok vagy /api/bolygok)
+// 3. Összes bolygó lekérdezése
 app.get(['/bolygok', '/api/bolygok'], (req, res) => {
-    const sql = `
-        SELECT b.*, t.tipus_neve 
-        FROM bolygok b
-        LEFT JOIN bolygo_tipusok t ON b.tipus_id = t.tipus_id
-        ORDER BY b.bolygo_id ASC
-    `;
+    const sql = 'SELECT * FROM bolygok';
     db.query(sql, (err, results) => {
         if (err) {
             return res.status(500).json({ error: 'Adatbázis hiba történt.' });
@@ -30,9 +27,9 @@ app.get(['/bolygok', '/api/bolygok'], (req, res) => {
     });
 });
 
-// 4. Bolygó törlése ID alapján (DELETE /torles vagy /api/torles)
-app.delete(['/torles', '/api/torles'], (req, res) => {
-    const id = req.body.bolygo_id || req.body.id || req.query.id;
+// 4. Bolygó törlése ID alapján
+app.delete(['/torles', '/api/torles', '/torles/:id', '/api/torles/:id'], (req, res) => {
+    const id = req.params.id || req.body.bolygo_id || req.body.id;
 
     if (!id) {
         return res.status(400).json({ message: 'Az azonosító megadása kötelező!' });
@@ -53,7 +50,7 @@ app.delete(['/torles', '/api/torles'], (req, res) => {
     });
 });
 
-// 6. Új bolygó rögzítése (POST /ujbolygo vagy /api/ujbolygo)
+// 6. Új bolygó rögzítése
 app.post(['/ujbolygo', '/api/ujbolygo'], (req, res) => {
     const {
         bolygo_id,
@@ -64,12 +61,10 @@ app.post(['/ujbolygo', '/api/ujbolygo'], (req, res) => {
         holdak_szama,
         nap_tavolsag,
         fold_tavolsag,
-        leiras,
-        kep_url
+        leiras
     } = req.body;
 
-    // Kötelező mezők ellenőrzése
-    if (!neve || neve.trim() === '') {
+    if (!neve || String(neve).trim() === '') {
         return res.status(400).json({ error: 'A név megadása kötelező!' });
     }
     if (
@@ -78,29 +73,22 @@ app.post(['/ujbolygo', '/api/ujbolygo'], (req, res) => {
         egyenlitori_sugar === undefined || egyenlitori_sugar === '' ||
         holdak_szama === undefined || holdak_szama === '' ||
         nap_tavolsag === undefined || nap_tavolsag === '' ||
-        fold_tavolsag === undefined || fold_tavolsag === '' ||
-        !leiras || leiras.trim() === ''
+        !leiras || String(leiras).trim() === ''
     ) {
-        return res.status(400).json({ error: 'Minden kötelező mező megadása szükséges!' });
+        return res.status(400).json({ error: 'Minden kötelező mező megadása kötelező!' });
     }
 
-    const sql = `
-        INSERT INTO bolygok 
-        (bolygo_id, neve, tipus_id, tomeg, egyenlitori_sugar, holdak_szama, nap_tavolsag, fold_tavolsag, leiras, kep_url) 
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    const values = [
-        bolygo_id || null,
-        neve,
-        tipus_id,
-        tomeg,
-        egyenlitori_sugar,
-        holdak_szama,
-        nap_tavolsag,
-        fold_tavolsag,
-        leiras,
-        kep_url || null
-    ];
+    const szamoltFoldTav = (fold_tavolsag !== undefined && fold_tavolsag !== '')
+        ? fold_tavolsag
+        : Math.abs(parseFloat(nap_tavolsag) - 1).toFixed(2);
+
+    const sql = bolygo_id
+        ? `INSERT INTO bolygok (bolygo_id, neve, tipus_id, tomeg, egyenlitori_sugar, holdak_szama, nap_tavolsag, fold_tavolsag, leiras) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        : `INSERT INTO bolygok (neve, tipus_id, tomeg, egyenlitori_sugar, holdak_szama, nap_tavolsag, fold_tavolsag, leiras) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+
+    const values = bolygo_id
+        ? [bolygo_id, neve, tipus_id, tomeg, egyenlitori_sugar, holdak_szama, nap_tavolsag, szamoltFoldTav, leiras]
+        : [neve, tipus_id, tomeg, egyenlitori_sugar, holdak_szama, nap_tavolsag, szamoltFoldTav, leiras];
 
     db.query(sql, values, (err, result) => {
         if (err) {
@@ -113,7 +101,7 @@ app.post(['/ujbolygo', '/api/ujbolygo'], (req, res) => {
     });
 });
 
-// 8. Bolygó típusok lekérdezése (GET /tipusok vagy /api/tipusok vagy /api/tipus)
+// 8. Bolygó típusok lekérdezése
 app.get(['/tipusok', '/api/tipusok', '/api/tipus'], (req, res) => {
     const sql = 'SELECT * FROM bolygo_tipusok';
     db.query(sql, (err, results) => {
@@ -124,7 +112,7 @@ app.get(['/tipusok', '/api/tipusok', '/api/tipus'], (req, res) => {
     });
 });
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
     console.log(`A szerver fut a http://localhost:${PORT} címen`);
 });
